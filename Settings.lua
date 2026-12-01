@@ -358,9 +358,10 @@ loader:SetScript("OnEvent", function()
         ["icon"] = ICON,
         ["dbtab"] = UnitFrameUtilsDB,
         ["dbkey"] = "SHOWMINIMAPBUTTON",
-        ["vTT"] = {{format("|T%s:16:16:0:0|t UnitFrameUtils", ICON), "v" .. UnitFrameUtils:GetAddonVersion()}, {UnitFrameUtils:Trans("LID_LEFTCLICK"), UnitFrameUtils:Trans("LID_OPENSETTINGS")}, {UnitFrameUtils:Trans("LID_RIGHTCLICK"), UnitFrameUtils:Trans("LID_HIDEMINIMAPBUTTON")}},
+        ["vTT"] = {{format("|T%s:16:16:0:0|t UnitFrameUtils", ICON), "v" .. UnitFrameUtils:GetAddonVersion()}, {UnitFrameUtils:Trans("LID_LEFTCLICK"), UnitFrameUtils:Trans("LID_OPENSETTINGS")}, {UnitFrameUtils:Trans("LID_RIGHTCLICK"), UnitFrameUtils:Trans("LID_OPENSETTINGS")}, {UnitFrameUtils:Trans("LID_SHIFTRIGHTCLICK"), UnitFrameUtils:Trans("LID_HIDEMINIMAPBUTTON")}},
         ["funcL"] = function() UnitFrameUtils:ToggleSettings() end,
-        ["funcR"] = function()
+        ["funcR"] = function() UnitFrameUtils:ToggleSettings() end,
+        ["funcSR"] = function()
             UnitFrameUtils:SV(UnitFrameUtilsDB, "SHOWMINIMAPBUTTON", false)
             UnitFrameUtils:HideMMBtn("UnitFrameUtils")
         end
