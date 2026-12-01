@@ -152,7 +152,7 @@ local function NameMatches(unit, name, loose)
     for _, unitName in ipairs(GetUnitNames(unit)) do
         local lowerUnit = string.lower(unitName)
         if loose then
-            if string.sub(lowerName, 1, #lowerUnit + 1) == lowerUnit .. " " then return true end
+            if string.sub(lowerName, 1, #lowerUnit + 1) == lowerUnit .. " " or string.sub(lowerUnit, 1, #shortName + 1) == shortName .. " " then return true end
         elseif lowerUnit == lowerName or lowerUnit == shortName then
             return true
         end
@@ -161,34 +161,60 @@ local function NameMatches(unit, name, loose)
     return false
 end
 
+local function CanHeal(unit)
+    if not UnitFrameUtils:UnitExists(unit) then return false end
+    if UnitFrameUtils:SafeBool(UnitIsDeadOrGhost, unit) == true then return false end
+    if unit == "player" or UnitFrameUtils:SafeBool(UnitIsUnit, unit, "player") == true then return true end
+
+    return UnitFrameUtils:SafeBool(UnitCanAssist, "player", unit) == true
+end
+
 local function FindUnitByName(name)
     for pass = 1, 2 do
         for _, unit in ipairs(candidates) do
-            if UnitFrameUtils:UnitExists(unit) and NameMatches(unit, name, pass == 2) then return unit end
+            if CanHeal(unit) and NameMatches(unit, name, pass == 2) then return unit end
         end
     end
 
     return nil
 end
 
-local function CanAssist(unit)
-    return UnitFrameUtils:UnitExists(unit) and UnitFrameUtils:SafeBool(UnitCanAssist, "player", unit) == true
+function HOT.IsSelfCast()
+    return IsModifiedClick ~= nil and UnitFrameUtils:SafeBool(IsModifiedClick, "SELFCAST") == true
+end
+
+function HOT.MatchesUnhealable(name)
+    if UnitFrameUtils:UnitExists("mouseover") and not CanHeal("mouseover") and (NameMatches("mouseover", name, false) or NameMatches("mouseover", name, true)) then return true end
+    if UnitFrameUtils:UnitExists("target") and not CanHeal("target") and (NameMatches("target", name, false) or NameMatches("target", name, true)) then return true end
+
+    return false
 end
 
 local function GuessTargetKey()
-    if CanAssist("mouseover") then return UnitKey("mouseover") end
-    if CanAssist("target") then return UnitKey("target") end
+    if CanHeal("mouseover") then return UnitKey("mouseover") end
+    if HOT.IsSelfCast() then return UnitKey("player") end
+    if CanHeal("target") then return UnitKey("target") end
 
     return UnitKey("player")
 end
 
 local function ResolveTargetKey(targetName)
+    if not IsSecret(targetName) and targetName == "" then
+        if CanHeal("mouseover") then return UnitKey("mouseover") end
+
+        return UnitKey("player")
+    end
+
     local name = SafeString(targetName)
     if name then
         local unit = FindUnitByName(name)
         if unit then return UnitKey(unit) end
-        if debugMode then UnitFrameUtils:MSG("|cff55ff99HoT|r name not matched: " .. name .. " | player names: " .. table.concat(GetUnitNames("player"), ", ")) end
-        HOT.Report("target name not found: " .. name .. " (guessing mouseover/target/player)")
+        if HOT.MatchesUnhealable(name) then
+            Debug("unhealable target " .. name .. ", falling back")
+        else
+            if debugMode then UnitFrameUtils:MSG("|cff55ff99HoT|r name not matched: " .. name .. " | player names: " .. table.concat(GetUnitNames("player"), ", ")) end
+            HOT.Report("target name not found: " .. name .. " (guessing mouseover/target/player)")
+        end
     end
 
     return GuessTargetKey()
@@ -404,12 +430,25 @@ local function TakeQueuedSent(spellID, now)
     return nil
 end
 
-local function DropSent(castGUID)
-    if castGUID == nil or IsSecret(castGUID) then return end
-    local entry = sentTargets[castGUID]
-    sentTargets[castGUID] = nil
+local function DropSent(castGUID, spellID)
+    if castGUID ~= nil and not IsSecret(castGUID) then
+        local entry = sentTargets[castGUID]
+        sentTargets[castGUID] = nil
+        for i = #sentQueue, 1, -1 do
+            if sentQueue[i] == entry or sentQueue[i].guid == castGUID then tremove(sentQueue, i) end
+        end
+
+        return
+    end
+
+    local id = SafeNumber(spellID)
+    if id == nil then return end
     for i = #sentQueue, 1, -1 do
-        if sentQueue[i] == entry or sentQueue[i].guid == castGUID then tremove(sentQueue, i) end
+        if sentQueue[i].spellID == id then
+            tremove(sentQueue, i)
+
+            return
+        end
     end
 end
 
@@ -1081,8 +1120,8 @@ eventFrame:SetScript(
         elseif event == "UNIT_AURA" then
             OnUnitAura(...)
         else
-            local _, castGUID = ...
-            DropSent(castGUID)
+            local _, castGUID, spellID = ...
+            DropSent(castGUID, spellID)
         end
     end
 )
