@@ -122,8 +122,18 @@ local function SafeNumber(value)
     return value
 end
 
+local function PlayerKey()
+    local ok, guid = pcall(UnitGUID, "player")
+    if ok and SafeString(guid) then return guid end
+    local okName, name = pcall(UnitName, "player")
+    if okName and SafeString(name) then return "name:" .. name end
+
+    return "player"
+end
+
 local function UnitKey(unit)
     if unit == nil then return nil end
+    if unit == "player" or UnitFrameUtils:SafeBool(UnitIsUnit, unit, "player") == true then return PlayerKey() end
     local ok, guid = pcall(UnitGUID, unit)
     if ok and SafeString(guid) then return guid end
     local okName, name = pcall(UnitName, unit)
@@ -161,12 +171,29 @@ local function NameMatches(unit, name, loose)
     return false
 end
 
+local function IsGroupUnit(unit)
+    if not UnitFrameUtils:UnitExists(unit) then return false end
+    if UnitFrameUtils:SafeBool(UnitIsUnit, unit, "player") == true then return true end
+    if UnitFrameUtils:SafeBool(UnitInParty, unit) == true then return true end
+    local ok, index = pcall(UnitInRaid, unit)
+
+    return ok and SafeNumber(index) ~= nil
+end
+
 local function CanHeal(unit)
     if not UnitFrameUtils:UnitExists(unit) then return false end
     if UnitFrameUtils:SafeBool(UnitIsDeadOrGhost, unit) == true then return false end
     if unit == "player" or UnitFrameUtils:SafeBool(UnitIsUnit, unit, "player") == true then return true end
 
     return UnitFrameUtils:SafeBool(UnitCanAssist, "player", unit) == true
+end
+
+local function CanHealMouseover()
+    if not CanHeal("mouseover") then return false end
+    if IsGroupUnit("mouseover") then return true end
+    if UnitFrameUtils:SafeBool(UnitIsPlayer, "mouseover") == false then return false end
+
+    return true
 end
 
 local function FindUnitByName(name)
@@ -191,19 +218,15 @@ function HOT.MatchesUnhealable(name)
 end
 
 local function GuessTargetKey()
-    if CanHeal("mouseover") then return UnitKey("mouseover") end
-    if HOT.IsSelfCast() then return UnitKey("player") end
+    if CanHealMouseover() then return UnitKey("mouseover") end
+    if HOT.IsSelfCast() then return PlayerKey() end
     if CanHeal("target") then return UnitKey("target") end
 
-    return UnitKey("player")
+    return PlayerKey()
 end
 
 local function ResolveTargetKey(targetName)
-    if not IsSecret(targetName) and targetName == "" then
-        if CanHeal("mouseover") then return UnitKey("mouseover") end
-
-        return UnitKey("player")
-    end
+    if not IsSecret(targetName) and targetName == "" then return PlayerKey() end
 
     local name = SafeString(targetName)
     if name then
@@ -414,7 +437,7 @@ local function OnCastSent(targetName, castGUID, spellID)
         entry.guid = castGUID
         sentTargets[castGUID] = entry
     end
-    if debugMode then Debug("sent " .. Describe(spellID) .. " target=" .. Describe(targetName) .. " guid=" .. Describe(castGUID) .. " key=" .. tostring(entry.key)) end
+    if debugMode then Debug("sent " .. Describe(spellID) .. " target=" .. Describe(targetName) .. " guid=" .. Describe(castGUID) .. " key=" .. tostring(entry.key) .. " mo=" .. tostring(CanHealMouseover()) .. " tgt=" .. tostring(CanHeal("target"))) end
 end
 
 local function TakeQueuedSent(spellID, now)
@@ -748,7 +771,11 @@ local function CopyBlizzardStyle(texture, healthBar)
     end
 
     local r, g, b, a = source:GetVertexColor()
-    if SafeNumber(r) and SafeNumber(g) and SafeNumber(b) then texture:SetVertexColor(r, g, b, SafeNumber(a) or 1) end
+    if SafeNumber(r) and SafeNumber(g) and SafeNumber(b) then
+        local alpha = SafeNumber(a)
+        if alpha == nil or alpha <= 0 then alpha = 1 end
+        texture:SetVertexColor(r, g, b, alpha)
+    end
 
     return true
 end
@@ -888,6 +915,8 @@ end
 local function ShowDisplay(spec, unit, total)
     local display = GetDisplay(spec)
     if display == nil then return end
+    local fill = spec.bar:GetStatusBarTexture()
+    if fill then display.fill = fill end
     SetStart(display, GetChainEnd(spec, display.fill))
     local width = SafeNumber(spec.bar:GetWidth())
     if width and width > 0 and width ~= display.width then
@@ -1024,15 +1053,6 @@ local function UpdatePartyFrames(enabled, now, readable)
     end
 end
 
-local function IsGroupUnit(unit)
-    if not UnitFrameUtils:UnitExists(unit) then return false end
-    if UnitFrameUtils:SafeBool(UnitIsUnit, unit, "player") == true then return true end
-    if UnitFrameUtils:SafeBool(UnitInParty, unit) == true then return true end
-    local ok, index = pcall(UnitInRaid, unit)
-
-    return ok and SafeNumber(index) ~= nil
-end
-
 local function UpdateDisplays()
     local now = GetTime()
     HOT.hosts = {}
@@ -1048,7 +1068,7 @@ local function UpdateDisplays()
     UpdatePartyFrames(raidEnabled, now, readable)
 
     local prd = _G["PersonalResourceDisplayFrame"]
-    local prdBar = prd and prd.HealthBarsContainer and prd.HealthBarsContainer.healthBar
+    local prdBar = (prd and prd.HealthBarsContainer and prd.HealthBarsContainer.healthBar) or (prd and prd.healthbar)
     UpdateHost(GetSpec("PRD", prdBar, prdBar, "PRD", "BORDER", 5), "player", UnitFrameUtils:GetOption("SHOWHOTPREDICTIONPRD") == true, now, readable)
     local unitEnabled = UnitFrameUtils:GetOption("SHOWHOTPREDICTIONUNIT") == true
     UpdateHost(GetUnitFrameSpec("PLAYER", _G["PlayerFrame"], "PlayerFrameContent"), "player", unitEnabled, now, readable)
