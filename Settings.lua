@@ -228,6 +228,7 @@ function UnitFrameUtils:InitSettings()
     })
 
     settings:AddSearch()
+    settings:AddDiscordFooter("https://discord.gg/kKrBgrK9Ru")
     settings:AddCategory({
         ["label"] = "LID_GENERAL",
         ["key"] = "GENERAL"
