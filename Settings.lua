@@ -9,8 +9,9 @@ local DEFAULT_SCALE = {
 local DEFAULT_OFFSET = 2
 local COMPANION_SCALE = 1
 local settings = nil
-local DEFAULT_WIDTH = 460
-local DEFAULT_HEIGHT = 520
+local DEFAULT_WIDTH = 680
+local MIN_WIDTH = 560
+local DEFAULT_HEIGHT = 560
 local defaults = {
     ["SHOWFLAGGROUP"] = true,
     ["FLAGHIDECOMBATGROUP"] = true,
@@ -77,7 +78,7 @@ local function ApplySettings()
 end
 
 local function AddScaleSlider(label, key, context)
-    settings:AddSlider({
+    return settings:AddSlider({
         ["label"] = label,
         ["value"] = UnitFrameUtils:GV(UnitFrameUtilsDB, key, DEFAULT_SCALE[context]),
         ["min"] = MIN_SCALE,
@@ -92,7 +93,7 @@ local function AddScaleSlider(label, key, context)
 end
 
 local function AddOffsetSlider(label, key)
-    settings:AddSlider({
+    return settings:AddSlider({
         ["label"] = label,
         ["value"] = UnitFrameUtils:GV(UnitFrameUtilsDB, key, DEFAULT_OFFSET),
         ["min"] = 0,
@@ -210,14 +211,37 @@ local function HandleSlash(msg)
     UnitFrameUtils:ToggleSettings()
 end
 
+local function ShowWhatsNewSafe()
+    if InCombatLockdown() then
+        UnitFrameUtils:After(3, ShowWhatsNewSafe, "WhatsNewCombat")
+        return
+    end
+
+    if UnitFrameUtils.WhatsNew then UnitFrameUtils.WhatsNew:ShowIfNew() end
+end
+
+local function LinkToggleChildren(parentToggle, parentKey, children)
+    local function IsParentEnabled()
+        return UnitFrameUtils:GV(UnitFrameUtilsDB, parentKey, defaults[parentKey]) == true
+    end
+
+    for _, child in ipairs(children) do
+        settings:AddDependency(child, IsParentEnabled)
+        settings:AddRequirement(child, parentToggle)
+    end
+end
+
 function UnitFrameUtils:InitSettings()
     settings = UnitFrameUtils:CreateUIWindow({
         ["name"] = "UnitFrameUtilsSettings",
         ["pTab"] = {"CENTER"},
-        ["width"] = UnitFrameUtils:GV(UnitFrameUtilsDB, "WINDOWWIDTH", DEFAULT_WIDTH),
+        ["width"] = math.max(MIN_WIDTH, UnitFrameUtils:GV(UnitFrameUtilsDB, "WINDOWWIDTH", DEFAULT_WIDTH)),
         ["height"] = UnitFrameUtils:GV(UnitFrameUtilsDB, "WINDOWHEIGHT", DEFAULT_HEIGHT),
-        ["minWidth"] = 360,
-        ["minHeight"] = 240,
+        ["minWidth"] = MIN_WIDTH,
+        ["minHeight"] = 300,
+        ["navigation"] = "pages",
+        ["navWidth"] = 192,
+        ["design"] = UnitFrameUtils:GetDesign(),
         ["onResize"] = function(width, height)
             UnitFrameUtils:SV(UnitFrameUtilsDB, "WINDOWWIDTH", width)
             UnitFrameUtils:SV(UnitFrameUtilsDB, "WINDOWHEIGHT", height)
@@ -227,36 +251,34 @@ function UnitFrameUtils:InitSettings()
         ["title"] = format("|T%s:16:16:0:0|t UnitFrameUtils v%s", ICON, UnitFrameUtils:GetAddonVersion())
     })
 
+    UnitFrameUtilsDB["WHATSNEW"] = UnitFrameUtilsDB["WHATSNEW"] or {}
+    UnitFrameUtils.WhatsNew = UnitFrameUtils:CreateUIWhatsNew({
+        ["name"] = "UnitFrameUtilsWhatsNew",
+        ["title"] = format("|T%s:16:16:0:0|t UnitFrameUtils v%s", ICON, UnitFrameUtils:GetAddonVersion()),
+        ["db"] = UnitFrameUtilsDB["WHATSNEW"],
+        ["since"] = "2026-11-05",
+        ["getSettings"] = function() return settings end
+    })
+
+    settings:SuspendLayout()
     settings:AddSearch()
     settings:AddDiscordFooter("https://discord.gg/kKrBgrK9Ru")
     settings:AddCategory({
-        ["label"] = "LID_GENERAL",
-        ["key"] = "GENERAL"
-    })
-
-    settings:AddCheckbox({
-        ["label"] = "LID_SHOWMINIMAPBUTTON",
-        ["value"] = UnitFrameUtils:GV(UnitFrameUtilsDB, "SHOWMINIMAPBUTTON", ShowMinimapButtonDefault()),
-        ["func"] = function(value)
-            UnitFrameUtils:SV(UnitFrameUtilsDB, "SHOWMINIMAPBUTTON", value)
-            if value then
-                UnitFrameUtils:ShowMMBtn("UnitFrameUtils")
-            else
-                UnitFrameUtils:HideMMBtn("UnitFrameUtils")
-            end
-        end
-    })
-
-    settings:AddCategory({
         ["label"] = "LID_RAIDICON",
-        ["key"] = "RAIDICON"
+        ["key"] = "RAIDICON",
+        ["level"] = 1,
+        ["navIcon"] = "Interface\\Icons\\Ability_Hunter_MarkedForDeath",
+        ["navSection"] = "LID_NAV_FRAMES"
     })
 
-    AddToggle("LID_SHOWRAIDICON", "SHOWRAIDICON")
-    AddToggle("LID_HIDEINCOMBAT", "RAIDICONHIDECOMBAT")
+    local showRaidIcon = AddToggle("LID_SHOWRAIDICON", "SHOWRAIDICON", nil, function() settings:UpdateDependencies() end)
+    LinkToggleChildren(showRaidIcon, "SHOWRAIDICON", {AddToggle("LID_HIDEINCOMBAT", "RAIDICONHIDECOMBAT")})
     settings:AddCategory({
         ["label"] = "LID_LEADER",
-        ["key"] = "LEADER"
+        ["key"] = "LEADER",
+        ["level"] = 1,
+        ["navIcon"] = "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend",
+        ["navSection"] = "LID_NAV_FRAMES"
     })
 
     AddToggle("LID_SHOWLEADER", "SHOWLEADER")
@@ -264,6 +286,9 @@ function UnitFrameUtils:InitSettings()
         settings:AddCategory({
             ["label"] = "LID_HOTPREDICTION",
             ["key"] = "HOTPREDICTION",
+            ["level"] = 1,
+            ["navIcon"] = "Interface\\Icons\\Spell_Nature_Rejuvenation",
+            ["navSection"] = "LID_NAV_COMBAT",
             ["added"] = "2026-11-05"
         })
 
@@ -276,12 +301,15 @@ function UnitFrameUtils:InitSettings()
     if HasDelveCompanion() then
         settings:AddCategory({
             ["label"] = "LID_COMPANION",
-            ["key"] = "COMPANION"
+            ["key"] = "COMPANION",
+            ["level"] = 1,
+            ["navIcon"] = "Interface\\Icons\\INV_Misc_Head_Dwarf_01",
+            ["navSection"] = "LID_NAV_FRAMES"
         })
 
-        AddToggle("LID_SHOWCOMPANION", "SHOWCOMPANION")
-        AddToggle("LID_SHOWCOMPANIONNOTFULL", "SHOWCOMPANIONNOTFULL")
-        settings:AddSlider({
+        local showCompanion = AddToggle("LID_SHOWCOMPANION", "SHOWCOMPANION", nil, function() settings:UpdateDependencies() end)
+        local compNotFull = AddToggle("LID_SHOWCOMPANIONNOTFULL", "SHOWCOMPANIONNOTFULL")
+        local compScale = settings:AddSlider({
             ["label"] = "LID_COMPANIONSCALE",
             ["value"] = UnitFrameUtils:GV(UnitFrameUtilsDB, "COMPANIONSCALE", COMPANION_SCALE),
             ["min"] = MIN_SCALE,
@@ -293,59 +321,83 @@ function UnitFrameUtils:InitSettings()
                 UnitFrameUtils:SetCompanionScale(value)
             end
         })
+
+        LinkToggleChildren(showCompanion, "SHOWCOMPANION", {compNotFull, compScale})
     end
 
     if HasMythicPlus() then
         settings:AddCategory({
             ["label"] = "LID_MYTHICRATING",
-            ["key"] = "MYTHICRATING"
+            ["key"] = "MYTHICRATING",
+            ["level"] = 1,
+            ["navIcon"] = "Interface\\Icons\\INV_Relics_Hourglass",
+            ["navSection"] = "LID_NAV_DISPLAY"
         })
 
-        AddToggle("LID_SHOWMYTHICRATING", "SHOWMYTHICRATING")
-        AddToggle("LID_HIDEINCOMBAT", "RATINGHIDECOMBAT")
-        AddToggle("LID_HIDEININSTANCE", "RATINGHIDEINSTANCE")
-        AddToggle("LID_HIDEINRAID", "RATINGHIDERAID")
+        local showRating = AddToggle("LID_SHOWMYTHICRATING", "SHOWMYTHICRATING", nil, function() settings:UpdateDependencies() end)
+        LinkToggleChildren(showRating, "SHOWMYTHICRATING", {AddToggle("LID_HIDEINCOMBAT", "RATINGHIDECOMBAT"), AddToggle("LID_HIDEININSTANCE", "RATINGHIDEINSTANCE"), AddToggle("LID_HIDEINRAID", "RATINGHIDERAID")})
     end
 
     settings:AddCategory({
         ["label"] = "LID_ITEMLEVEL",
-        ["key"] = "ITEMLEVEL"
+        ["key"] = "ITEMLEVEL",
+        ["level"] = 1,
+        ["navIcon"] = "Interface\\Icons\\INV_Chest_Plate06",
+        ["navSection"] = "LID_NAV_DISPLAY"
     })
 
-    AddToggle("LID_SHOWITEMLEVEL", "SHOWITEMLEVEL")
-    AddToggle("LID_HIDEINCOMBAT", "ILVLHIDECOMBAT")
-    AddToggle("LID_HIDEININSTANCE", "ILVLHIDEINSTANCE")
+    local showIlvl = AddToggle("LID_SHOWITEMLEVEL", "SHOWITEMLEVEL", nil, function() settings:UpdateDependencies() end)
+    LinkToggleChildren(showIlvl, "SHOWITEMLEVEL", {AddToggle("LID_HIDEINCOMBAT", "ILVLHIDECOMBAT"), AddToggle("LID_HIDEININSTANCE", "ILVLHIDEINSTANCE")})
     if not UnitFrameUtils:IsForever() then
         settings:AddCategory({
             ["label"] = "LID_FLAG",
-            ["key"] = "FLAG"
+            ["key"] = "FLAG",
+            ["level"] = 1,
+            ["navIcon"] = "Interface\\Icons\\INV_Banner_02",
+            ["navSection"] = "LID_NAV_DISPLAY"
         })
 
         settings:AddCategory({
             ["label"] = "LID_GROUP",
             ["key"] = "FLAGGROUP",
-            ["sub"] = true
+            ["level"] = 2
         })
 
-        AddToggle("LID_SHOWFLAG", "SHOWFLAGGROUP")
-        AddToggle("LID_HIDEINCOMBAT", "FLAGHIDECOMBATGROUP")
-        AddToggle("LID_HIDEININSTANCE", "FLAGHIDEINSTANCEGROUP")
-        AddScaleSlider("LID_FLAGSCALE", "FLAGSCALEGROUP", "GROUP")
-        AddOffsetSlider("LID_FLAGOFFSET", "FLAGOFFSETGROUP")
+        local showFlagGroup = AddToggle("LID_SHOWFLAG", "SHOWFLAGGROUP", nil, function() settings:UpdateDependencies() end)
+        LinkToggleChildren(showFlagGroup, "SHOWFLAGGROUP", {AddToggle("LID_HIDEINCOMBAT", "FLAGHIDECOMBATGROUP"), AddToggle("LID_HIDEININSTANCE", "FLAGHIDEINSTANCEGROUP"), AddScaleSlider("LID_FLAGSCALE", "FLAGSCALEGROUP", "GROUP"), AddOffsetSlider("LID_FLAGOFFSET", "FLAGOFFSETGROUP")})
         settings:AddCategory({
             ["label"] = "LID_RAID",
             ["key"] = "FLAGRAID",
-            ["sub"] = true
+            ["level"] = 2
         })
 
-        AddToggle("LID_SHOWFLAG", "SHOWFLAGRAID")
-        AddToggle("LID_HIDEINCOMBAT", "FLAGHIDECOMBATRAID")
-        AddToggle("LID_HIDEININSTANCE", "FLAGHIDEINSTANCERAID")
-        AddScaleSlider("LID_FLAGSCALE", "FLAGSCALERAID", "RAID")
-        AddOffsetSlider("LID_FLAGOFFSET", "FLAGOFFSETRAID")
+        local showFlagRaid = AddToggle("LID_SHOWFLAG", "SHOWFLAGRAID", nil, function() settings:UpdateDependencies() end)
+        LinkToggleChildren(showFlagRaid, "SHOWFLAGRAID", {AddToggle("LID_HIDEINCOMBAT", "FLAGHIDECOMBATRAID"), AddToggle("LID_HIDEININSTANCE", "FLAGHIDEINSTANCERAID"), AddScaleSlider("LID_FLAGSCALE", "FLAGSCALERAID", "RAID"), AddOffsetSlider("LID_FLAGOFFSET", "FLAGOFFSETRAID")})
     end
 
+    settings:AddCategory({
+        ["label"] = "LID_GENERAL",
+        ["key"] = "GENERAL",
+        ["level"] = 1,
+        ["navIcon"] = "Interface\\Icons\\Trade_Engineering",
+        ["navSection"] = "LID_NAV_ADDON"
+    })
+
+    settings:AddAddonGeneralSettings({
+        ["getDB"] = function() return UnitFrameUtilsDB end,
+        ["designAdded"] = "2026-12-28",
+        ["mmBtnName"] = "UnitFrameUtils",
+        ["mmBtnKey"] = "SHOWMINIMAPBUTTON",
+        ["mmBtnDefault"] = ShowMinimapButtonDefault(),
+        ["compKey"] = "ADDONCOMPARTMENT",
+        ["compAdded"] = "2026-12-28",
+        ["whatsNew"] = UnitFrameUtils.WhatsNew,
+        ["whatsNewAdded"] = "2026-12-28"
+    })
+
     settings:UpdateDependencies()
+    settings:ResumeLayout()
+    UnitFrameUtils:After(2, ShowWhatsNewSafe, "WhatsNew")
 end
 
 local loader = CreateFrame("Frame", "UnitFrameUtilsSettingsLoader")
@@ -354,11 +406,23 @@ loader:SetScript("OnEvent", function()
     UnitFrameUtilsDB = UnitFrameUtilsDB or {}
     UnitFrameUtils:SetVersion()
     UnitFrameUtils:SetAddonOutput()
+    UnitFrameUtils:InitLanguage({
+        ["getDB"] = function() return UnitFrameUtilsDB end,
+        ["key"] = "LANGUAGE"
+    })
+
+    UnitFrameUtils:InitAddonDesign({
+        ["getDB"] = function() return UnitFrameUtilsDB end,
+        ["key"] = "DESIGN",
+        ["default"] = "modern"
+    })
+
     UnitFrameUtils:CreateMinimapButton({
         ["name"] = "UnitFrameUtils",
         ["icon"] = ICON,
         ["dbtab"] = UnitFrameUtilsDB,
         ["dbkey"] = "SHOWMINIMAPBUTTON",
+        ["addoncompEnabled"] = UnitFrameUtils:GV(UnitFrameUtilsDB, "ADDONCOMPARTMENT", true),
         ["vTT"] = {{format("|T%s:16:16:0:0|t UnitFrameUtils", ICON), "v" .. UnitFrameUtils:GetAddonVersion()}, {UnitFrameUtils:Trans("LID_LEFTCLICK"), UnitFrameUtils:Trans("LID_OPENSETTINGS")}, {UnitFrameUtils:Trans("LID_RIGHTCLICK"), UnitFrameUtils:Trans("LID_OPENSETTINGS")}, {UnitFrameUtils:Trans("LID_SHIFTRIGHTCLICK"), UnitFrameUtils:Trans("LID_HIDEMINIMAPBUTTON")}},
         ["funcL"] = function() UnitFrameUtils:ToggleSettings() end,
         ["funcR"] = function() UnitFrameUtils:ToggleSettings() end,
